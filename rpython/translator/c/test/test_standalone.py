@@ -683,8 +683,8 @@ class TestStandalone(StandaloneTestsVerified):
         l0, lx, l1, l2 = lines[-5:-1]
         assert l0 == 'RPython traceback:'
         # lx is a bit strange with reference counting, ignoring it
-        assert re.match(r'  File "\w+.c", line \d+, in entry_point', l1)
-        assert re.match(r'  File "\w+.c", line \d+, in g', l2)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in entry_point', l1)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in g', l2)
         #
         out2, err2 = cbuilder.cmdexec("x", expect_crash=True)
         assert out2.strip() == ''
@@ -694,10 +694,36 @@ class TestStandalone(StandaloneTestsVerified):
         l0, lx, l1, l2 = lines2[-5:-1]
         assert l0 == 'RPython traceback:'
         # lx is a bit strange with reference counting, ignoring it
-        assert re.match(r'  File "\w+.c", line \d+, in entry_point', l1)
-        assert re.match(r'  File "\w+.c", line \d+, in g', l2)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in entry_point', l1)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in g', l2)
         assert lines2[-2] != lines[-2]    # different line number
         assert lines2[-3] == lines[-3]    # same line number
+
+    def test_fatal_error_reports_rpython_location(self):
+        def fail():
+            raise ValueError
+
+        def entry_point(argv):
+            fail()
+            return 0
+
+        t, cbuilder = self.compile(entry_point)
+
+        out, err = cbuilder.cmdexec("", expect_crash=True)
+
+        assert out.strip() == ''
+
+        lines = err.strip().splitlines()
+        idx = lines.index('Fatal RPython error: ValueError')
+        lines = lines[:idx + 1]
+
+        expected_line = fail.func_code.co_firstlineno + 1
+        expected_location = '  File "%s", line %d, in fail' % (
+            fail.func_code.co_filename,
+            expected_line
+        )
+
+        assert expected_location in lines
 
     def test_fatal_error_finally_1(self):
         # a simple case of try:finally:
@@ -724,9 +750,9 @@ class TestStandalone(StandaloneTestsVerified):
         l0, lx, l1, l2, l3 = lines[-6:-1]
         assert l0 == 'RPython traceback:'
         # lx is a bit strange with reference counting, ignoring it
-        assert re.match(r'  File "\w+.c", line \d+, in entry_point', l1)
-        assert re.match(r'  File "\w+.c", line \d+, in h', l2)
-        assert re.match(r'  File "\w+.c", line \d+, in g', l3)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in entry_point', l1)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in h', l2)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in g', l3)
 
     def test_fatal_error_finally_2(self):
         # a try:finally: in which we raise and catch another exception
@@ -762,9 +788,9 @@ class TestStandalone(StandaloneTestsVerified):
         l0, lx, l1, l2, l3 = lines[-6:-1]
         assert l0 == 'RPython traceback:'
         # lx is a bit strange with reference counting, ignoring it
-        assert re.match(r'  File "\w+.c", line \d+, in entry_point', l1)
-        assert re.match(r'  File "\w+.c", line \d+, in h', l2)
-        assert re.match(r'  File "\w+.c", line \d+, in g', l3)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in entry_point', l1)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in h', l2)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in g', l3)
 
     def test_fatal_error_finally_3(self):
         py.test.skip("not implemented: "
@@ -799,9 +825,9 @@ class TestStandalone(StandaloneTestsVerified):
         l0, lx, l1, l2, l3 = lines[-6:-1]
         assert l0 == 'RPython traceback:'
         # lx is a bit strange with reference counting, ignoring it
-        assert re.match(r'  File "\w+.c", line \d+, in entry_point', l1)
-        assert re.match(r'  File "\w+.c", line \d+, in h', l2)
-        assert re.match(r'  File "\w+.c", line \d+, in raiseme', l3)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in entry_point', l1)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in h', l2)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in raiseme', l3)
 
     def test_assertion_error_debug(self):
         def entry_point(argv):
@@ -833,8 +859,8 @@ class TestStandalone(StandaloneTestsVerified):
         assert len(lines) >= 4
         l0, l1, l2 = lines[-4:-1]
         assert l0 == 'RPython traceback:'
-        assert re.match(r'  File "\w+.c", line \d+, in f', l1)
-        assert re.match(r'  File "\w+.c", line \d+, in g', l2)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in f', l1)
+        assert re.match(r'  File "[^"]+\.py", line \d+, in g', l2)
         # The traceback stops at f() because it's the first function that
         # captures the AssertionError, which makes the program abort.
 

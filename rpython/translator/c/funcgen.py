@@ -124,7 +124,7 @@ class FunctionCodeGenerator(object):
         translator = db.translator
         self.source_comments = (translator is None or
                                 translator.config.translation.source_comments)
-        self.debugtracebackindex = -1
+        self.debugtracebackindexes = {}
 
     def _iter_computed_goto_blocks(self):
         """Yield (block, non_default_links) for every block that uses computed goto."""
@@ -1246,27 +1246,80 @@ class FunctionCodeGenerator(object):
             self.expr(op.args[1]),
             self.expr(op.args[2]))
 
-    def getdebugtracebackindex(self):
-        if self.debugtracebackindex < 0:
-            name = self.functionname
-            if name.startswith('pypy_g_'):
-                name = name[7:]
-            names = self.db.debug_traceback_names
-            self.debugtracebackindex = len(names)
-            names.append((self.db.debug_traceback_cfilename, name))
-        return self.debugtracebackindex
+    def getdebugtracebackinfo(self, op):
+        """Return the traceback name index and source line."""
+        current_block = getattr(self, '_current_block', None)
+
+        source_func = getattr(current_block, 'source_func', None)
+        source_line = getattr(current_block, 'source_line', None)
+
+        func = source_func
+        if func is None:
+            func = getattr(self.graph, 'func', None)
+
+        code = getattr(func, '__code__', None)
+        if code is None:
+            code = getattr(func, 'func_code', None)
+
+        if code is not None:
+            filename = code.co_filename
+
+            if op.offset < -1:
+                # Offsets below -1 encode source lines.
+                lineno = -op.offset - 1
+            elif source_line is not None and source_line > 0:
+                lineno = source_line
+            else:
+                lineno = code.co_firstlineno
+
+                linetable = getattr(self.graph, 'linetable', None)
+                if op.offset >= 0 and linetable is not None:
+                    lineno = linetable.offset2lineno(op.offset)
+        else:
+            filename = self.db.debug_traceback_cfilename
+            lineno = 0
+
+        if lineno is None or lineno <= 0:
+            filename = self.db.debug_traceback_cfilename
+            lineno = 0
+
+        name = self.functionname
+        if name.startswith('pypy_g_'):
+            name = name[7:]
+
+        key = (filename, name)
+
+        try:
+            index = self.debugtracebackindexes[key]
+        except KeyError:
+            index = len(self.db.debug_traceback_names)
+            self.db.debug_traceback_names.append((filename, name))
+            self.debugtracebackindexes[key] = index
+
+        return index, lineno
 
     def OP_DEBUG_RECORD_TRACEBACK(self, op):
-        return 'PYPY_DEBUG_RECORD_TRACEBACK(%d);' % (
-            self.getdebugtracebackindex(),)
+        index, lineno = self.getdebugtracebackinfo(op)
+        return 'PYPY_DEBUG_RECORD_TRACEBACK(%d, %d);' % (
+            index, lineno)
 
     def OP_DEBUG_CATCH_EXCEPTION(self, op):
         gottype = self.expr(op.args[0])
         exprs = []
+
         for c_limited_type in op.args[1:]:
-            exprs.append('%s == %s' % (gottype, self.expr(c_limited_type)))
-        return 'PYPY_DEBUG_CATCH_EXCEPTION(%d, %s, %s);' % (
-            self.getdebugtracebackindex(), gottype, ' || '.join(exprs))
+            exprs.append('%s == %s' % (
+                gottype, self.expr(c_limited_type)
+            ))
+
+        index, lineno = self.getdebugtracebackinfo(op)
+
+        return 'PYPY_DEBUG_CATCH_EXCEPTION(%d, %d, %s, %s);' % (
+            index,
+            lineno,
+            gottype,
+            ' || '.join(exprs)
+        )
 
     def OP_INT_BETWEEN(self, op):
         if (isinstance(op.args[0], Constant) and
